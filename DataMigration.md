@@ -136,6 +136,54 @@ Once the necessary privileges are assigned, follow the below steps:
 
 After completing the above steps, proceed with the Self Service Migration tool to migrate your data from SAP HANA database to SAP HANA Cloud. Use the Data Migration User created in Step 3 to start the migration process.
 
+## Post-Migration Cleanup
+
+> [!WARNING]
+> The migration user holds broad system privileges including `INIFILE ADMIN`, `TRUST ADMIN`, `CERTIFICATE ADMIN`, `CREATE REMOTE SOURCE`, `EXPORT`, and HDI container-group admin privileges with grant option. These must be revoked or the user must be dropped immediately after migration is complete to avoid leaving a standing over-privileged account.
+
+Once data migration is complete, execute the following in an SQL Console on your **source SAP HANA system** as an Administrator:
+
+```sql
+-- Revoke system privileges
+REVOKE SELECT ON _SYS_REPO.DELIVERY_UNITS FROM <username>;
+REVOKE SELECT ON _SYS_REPO.ACTIVE_OBJECT FROM <username>;
+REVOKE CATALOG READ FROM <username>;
+REVOKE INIFILE ADMIN FROM <username>;
+REVOKE TRUST ADMIN FROM <username>;
+REVOKE CERTIFICATE ADMIN FROM <username>;
+REVOKE CREATE REMOTE SOURCE FROM <username>;
+REVOKE EXPORT FROM <username>;
+REVOKE EXECUTE ON SYS.EXPORT_CATALOG_FOR_MIGRATION_DEV FROM <username>;
+REVOKE SELECT ON SCHEMA _SYS_STATISTICS FROM <username>;
+REVOKE SELECT ON SCHEMA _SYS_BI FROM <username>;
+
+-- Revoke HDI container-group API privileges (if diserver is present)
+DO BEGIN
+  SELECT * FROM PUBLIC.M_SERVICES WHERE SERVICE_NAME = 'diserver';
+  IF ::ROWCOUNT != 0
+  THEN
+    EXEC 'CREATE LOCAL TEMPORARY TABLE #PRIVILEGES LIKE _SYS_DI.TT_API_PRIVILEGES';
+    EXEC 'INSERT INTO #PRIVILEGES (PRINCIPAL_NAME, PRIVILEGE_NAME, OBJECT_NAME) SELECT ''<username>'', PRIVILEGE_NAME, OBJECT_NAME FROM _SYS_DI.T_DEFAULT_DI_ADMIN_PRIVILEGES';
+    EXEC 'CALL _SYS_DI.REVOKE_CONTAINER_GROUP_API_PRIVILEGES(''_SYS_DI'', #PRIVILEGES, _SYS_DI.T_NO_PARAMETERS, ?, ?, ?)';
+    EXEC 'DROP TABLE #PRIVILEGES';
+    EXEC 'REVOKE SELECT ON _SYS_DI.TT_API_PRIVILEGES FROM <username>';
+    EXEC 'REVOKE SELECT ON _SYS_DI.T_DEFAULT_CONTAINER_GROUP_ADMIN_PRIVILEGES FROM <username>';
+    EXEC 'REVOKE SELECT ON _SYS_DI.T_NO_PARAMETERS FROM <username>';
+  END IF;
+END;
+
+-- Revoke schema-level SELECT grants for each migrated schema
+REVOKE SELECT ON SCHEMA "<SCHEMA_NAME>" FROM <username>;
+
+-- Revoke Neo-only privilege if applicable
+-- REVOKE SAP_INTERNAL_HANA_SUPPORT FROM <username>;
+
+-- Drop the migration user if it was created solely for this migration
+DROP USER <username>;
+```
+
+If the user must be retained (e.g. it pre-existed), drop only the migration-specific privileges above and rotate the password.
+
 ## For more details, refer to the official documentation:
   
 https://help.sap.com/docs/hana-cloud/sap-hana-cloud-migration-guide/database-migration-using-self-service-migration-tool

@@ -1,5 +1,6 @@
 using vtpoc.demo as vtdemo from '../db/schema';
 using TEST_VT_TABLE_DEMO_CDS from '../db/vtdemo';
+@requires: 'authenticated-user'
 service VtService {
     @readonly
     entity customers as projection on vtdemo.mapping_customers;
@@ -18,6 +19,7 @@ service VtService {
     @readonly
     entity mapping_cds_order_summary as projection on vtdemo.mapping_cds_order_summary;
 
+    @readonly
     entity OrderPaymentSummary as select from vtdemo.mapping_orders as o
   left outer join vtdemo.Payments as p on o.order_id = p.orderId
 {
